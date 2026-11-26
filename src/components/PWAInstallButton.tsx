@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { Download, Share, PlusSquare, X, Check, MoreVertical, Sparkles, RefreshCw, AlertCircle } from 'lucide-react';
+import { Download, Share, PlusSquare, X, Check, MoreVertical, Sparkles, RefreshCw, ExternalLink } from 'lucide-react';
 
 export const PWAInstallButton: React.FC = () => {
-  const { isInstallable, isInstalled, isIOS, triggerInstall } = usePWAInstall();
+  const { isInstalled, isIOS, triggerInstall } = usePWAInstall();
   const [showSecondaryGuide, setShowSecondaryGuide] = useState(false);
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [installSuccessMessage, setInstallSuccessMessage] = useState(false);
+
+  const isInIframe = typeof window !== 'undefined' && window.self !== window.top;
+  const directOriginUrl = typeof window !== 'undefined' ? window.location.origin : '';
 
   // If already running inside standalone app, show confirmed installed badge
   if (isInstalled) {
@@ -112,6 +115,26 @@ export const PWAInstallButton: React.FC = () => {
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {isInIframe && (
+              <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs text-amber-900 space-y-2">
+                <p className="font-bold">
+                  تنبيه مهم: التطبيق مفتوح حالياً داخل إطار منصة AI Studio
+                </p>
+                <p className="text-[11px] leading-relaxed">
+                  متصفح Chrome لا يظهر خيار «تثبيت التطبيق» (ويظهر «إنشاء اختصار» فقط) طالما التطبيق داخل إطار. اضغط الزر أدناه لفتح التطبيق مباشرة في تبويب مستقل، ثم اضغط تثبيت:
+                </p>
+                <a
+                  href={directOriginUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-2 px-3 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>فتح الرابط المباشر للتثبيت كبرنامج مستقل</span>
+                </a>
+              </div>
+            )}
 
             <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs text-blue-900 leading-relaxed flex items-start gap-2">
               <Sparkles className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
