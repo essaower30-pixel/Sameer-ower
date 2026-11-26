@@ -697,6 +697,7 @@ export default function App() {
                     order={order}
                     currency={settings.currency}
                     workshopName={settings.workshopName}
+                    settings={settings}
                     onEdit={handleEditOrder}
                     onDelete={handleDeleteOrder}
                     onViewInvoice={(ord) => setViewingInvoiceOrder(ord)}

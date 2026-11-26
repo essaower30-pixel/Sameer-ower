@@ -11,14 +11,19 @@ import {
   Save,
   PhoneCall,
   Loader2,
+  Download,
+  Send,
+  ExternalLink,
   Copy,
 } from 'lucide-react';
 import {
   copyToClipboard,
+  copyImageBlobToClipboard,
   openWhatsApp,
   detectPhoneCountry,
   DetectedPhoneInfo,
 } from '../utils/shareUtils';
+import { downloadBlobFile, shareFileWithStatus } from '../utils/pdfExport';
 
 export type ShareFormatMode = 'image' | 'pdf' | 'text' | 'all';
 
@@ -28,6 +33,7 @@ interface Props {
   subtitle?: string;
   defaultPhone?: string;
   countryCode?: string;
+  allowEmptyPhone?: boolean;
   messageText: string;
   initialMode?: ShareFormatMode;
   onClose: () => void;
@@ -35,6 +41,8 @@ interface Props {
   onSendAsText?: (phoneOverride?: string, appType?: 'standard' | 'business') => void;
   onSendAsImage?: (phoneOverride?: string, appType?: 'standard' | 'business') => void;
   onSendAsPdf?: (phoneOverride?: string, appType?: 'standard' | 'business') => void;
+  onGenerateImageFile?: () => Promise<File | null>;
+  onGeneratePdfFile?: () => Promise<File | null>;
   onDownloadPdf?: () => void;
   onSharePdf?: (phoneOverride?: string, appType?: 'standard' | 'business') => void;
   onShareImage?: (phoneOverride?: string, appType?: 'standard' | 'business') => void;
@@ -48,6 +56,7 @@ export const WhatsAppShareModal: React.FC<Props> = ({
   subtitle,
   defaultPhone = '',
   countryCode = '+963',
+  allowEmptyPhone = false,
   messageText,
   initialMode = 'image',
   onClose,
@@ -55,6 +64,8 @@ export const WhatsAppShareModal: React.FC<Props> = ({
   onSendAsText,
   onSendAsImage,
   onSendAsPdf,
+  onGenerateImageFile,
+  onGeneratePdfFile,
   onShareImage,
   onSharePdf,
 }) => {
@@ -67,6 +78,13 @@ export const WhatsAppShareModal: React.FC<Props> = ({
     initialMode === 'pdf' ? 'pdf' : initialMode === 'text' ? 'text' : 'image'
   );
   const [isProcessing, setIsProcessing] = useState<string | null>(null);
+  const [readyFileState, setReadyFileState] = useState<{
+    file: File;
+    kind: 'image' | 'pdf';
+    targetApp: 'business' | 'standard';
+    canNativeShare: boolean;
+    previewUrl?: string;
+  } | null>(null);
   const phoneInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -78,6 +96,14 @@ export const WhatsAppShareModal: React.FC<Props> = ({
       setSelectedCountryCode(countryCode);
     }
   }, [countryCode]);
+
+  useEffect(() => {
+    return () => {
+      if (readyFileState?.previewUrl) {
+        URL.revokeObjectURL(readyFileState.previewUrl);
+      }
+    };
+  }, [readyFileState]);
 
   if (!isOpen) return null;
 
@@ -110,10 +136,17 @@ export const WhatsAppShareModal: React.FC<Props> = ({
     }
   };
 
-  const validatePhoneBeforeSend = (): boolean => {
+  const validatePhoneBeforeSend = (forFileShare = false): boolean => {
     const trimmed = phone.trim();
+    if (forFileShare && allowEmptyPhone && !trimmed) {
+      return true;
+    }
     if (!trimmed || !phoneInfo.isValid) {
-      setPhoneWarning('⚠️ يرجى إدخال رقم هاتف الزبون للتواصل معه مباشرة!');
+      if (forFileShare && !trimmed) {
+        // Allow generating & sharing file via native Share sheet even without pre-saved phone
+        return true;
+      }
+      setPhoneWarning('⚠️ يرجى إدخال رقم هاتف الزبون الصحيح!');
       phoneInputRef.current?.focus();
       setTimeout(() => setPhoneWarning(null), 4000);
       return false;
@@ -125,19 +158,89 @@ export const WhatsAppShareModal: React.FC<Props> = ({
     return true;
   };
 
+  const handleFileShareFlow = async (
+    file: File,
+    kind: 'image' | 'pdf',
+    type: 'business' | 'standard'
+  ) => {
+    const appLabel = type === 'business' ? 'واتساب للأعمال' : 'واتساب العادي';
+    const fileLabel = kind === 'image' ? 'صورة الكشف' : 'ملف PDF';
+    const caption = subtitle || title;
+
+    if (readyFileState?.previewUrl) {
+      URL.revokeObjectURL(readyFileState.previewUrl);
+    }
+
+    const status = await shareFileWithStatus(file, title, caption);
+
+    if (status === 'shared') {
+      setReadyFileState(null);
+      setShareSuccess(`✅ تم إرسال ${fileLabel} عبر ${appLabel} بنجاح!`);
+      setTimeout(() => setShareSuccess(null), 5000);
+      return;
+    }
+
+    if (status === 'aborted') {
+      return;
+    }
+
+    // Either 'not_allowed' (gesture expired after rendering) or 'unsupported' (desktop/iframe)
+    const previewUrl = kind === 'image' ? URL.createObjectURL(file) : undefined;
+    if (status === 'unsupported') {
+      downloadBlobFile(file);
+      if (kind === 'image') {
+        await copyImageBlobToClipboard(file);
+      }
+      setShareSuccess(
+        `💾 تم تحميل ${fileLabel} على جهازك${
+          kind === 'image' ? ' ونسخها للحافظة' : ''
+        }. افتح ${appLabel} وأرفق الملف مباشرة.`
+      );
+    } else {
+      setShareSuccess(
+        `⚡ تم تجهيز ${fileLabel}! اضغط زر «إرسال الملف الآن» أدناه لفتح المشاركة الفورية.`
+      );
+    }
+
+    setReadyFileState({
+      file,
+      kind,
+      targetApp: type,
+      canNativeShare: status === 'not_allowed',
+      previewUrl,
+    });
+  };
+
   // 1. Send Invoice Image (كصورة)
   const handleSendImage = async (type: 'business' | 'standard') => {
-    if (!validatePhoneBeforeSend()) return;
+    if (!validatePhoneBeforeSend(true)) return;
     const trimmed = phone.trim();
     const appLabel = type === 'business' ? 'واتساب للأعمال' : 'واتساب العادي';
 
     setIsProcessing(`image_${type}`);
+    setReadyFileState(null);
     try {
+      if (onGenerateImageFile) {
+        setShareSuccess(`⚡ جاري توليد صورة الكشف بجودة عالية...`);
+        const file = await onGenerateImageFile();
+        if (!file) {
+          setPhoneWarning('تعذر توليد صورة الكشف، يرجى المحاولة مرة أخرى.');
+          return;
+        }
+        await handleFileShareFlow(file, 'image', type);
+        return;
+      }
+
       const handler = onSendAsImage || onShareImage;
       if (handler) {
         setShareSuccess(`⚡ جاري تجهيز صورة الفاتورة وإرسالها عبر ${appLabel}...`);
         await handler(trimmed, type);
+      } else {
+        setPhoneWarning('تصدير الصورة غير متاح من هذه الشاشة.');
       }
+    } catch (err) {
+      console.error('Image share error:', err);
+      setPhoneWarning('حدث خطأ أثناء تجهيز الصورة، يرجى المحاولة مرة أخرى.');
     } finally {
       setIsProcessing(null);
     }
@@ -145,25 +248,57 @@ export const WhatsAppShareModal: React.FC<Props> = ({
 
   // 2. Send Invoice PDF (كملف مستند)
   const handleSendPdf = async (type: 'business' | 'standard') => {
-    if (!validatePhoneBeforeSend()) return;
+    if (!validatePhoneBeforeSend(true)) return;
     const trimmed = phone.trim();
     const appLabel = type === 'business' ? 'واتساب للأعمال' : 'واتساب العادي';
 
     setIsProcessing(`pdf_${type}`);
+    setReadyFileState(null);
     try {
+      if (onGeneratePdfFile) {
+        setShareSuccess(`⚡ جاري توليد ملف PDF رسمي بحجم A4...`);
+        const file = await onGeneratePdfFile();
+        if (!file) {
+          setPhoneWarning('تعذر توليد ملف PDF، يرجى المحاولة مرة أخرى.');
+          return;
+        }
+        await handleFileShareFlow(file, 'pdf', type);
+        return;
+      }
+
       const handler = onSendAsPdf || onSharePdf;
       if (handler) {
         setShareSuccess(`⚡ جاري تجهيز ملف PDF وإرساله عبر ${appLabel}...`);
         await handler(trimmed, type);
+      } else {
+        setPhoneWarning('تصدير PDF غير متاح من هذه الشاشة.');
       }
+    } catch (err) {
+      console.error('PDF share error:', err);
+      setPhoneWarning('حدث خطأ أثناء تجهيز ملف PDF، يرجى المحاولة مرة أخرى.');
     } finally {
       setIsProcessing(null);
     }
   };
 
+  const handleInstantRetryNativeShare = async () => {
+    if (!readyFileState) return;
+    const status = await shareFileWithStatus(readyFileState.file, title, subtitle || title);
+    if (status === 'shared') {
+      setShareSuccess('✅ تم إرسال الملف بنجاح!');
+      setReadyFileState(null);
+    } else if (status === 'unsupported' || status === 'not_allowed') {
+      downloadBlobFile(readyFileState.file);
+      if (readyFileState.kind === 'image') {
+        await copyImageBlobToClipboard(readyFileState.file);
+      }
+      setShareSuccess('💾 تم حفظ الملف على جهازك؛ يمكنك إرفاقه في محادثة واتساب مباشرة.');
+    }
+  };
+
   // 3. Send as plain text (كمستند نصي)
   const handleSendText = (type: 'business' | 'standard') => {
-    if (!validatePhoneBeforeSend()) return;
+    if (!validatePhoneBeforeSend(false)) return;
     const trimmed = phone.trim();
     const appLabel = type === 'business' ? 'واتساب للأعمال' : 'واتساب العادي';
 
@@ -523,6 +658,71 @@ export const WhatsAppShareModal: React.FC<Props> = ({
                     <div className="text-[11px] text-emerald-700 font-bold">إرسال النص عبر WhatsApp ⚡</div>
                   </div>
                 </button>
+              </div>
+            </div>
+          )}
+          {/* READY FILE ACTION CARD (1-Tap Native Share / Download / Open Chat to Attach) */}
+          {readyFileState && (
+            <div className="bg-slate-900 text-white rounded-2xl p-4 border border-slate-700 space-y-3 animate-in fade-in duration-150">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-black text-emerald-300">
+                  {readyFileState.kind === 'image' ? '🖼️ صورة الكشف جاهزة الآن' : '📄 ملف PDF جاهز الآن'}
+                </div>
+                <span className="text-[10px] text-slate-400 font-mono truncate max-w-[180px]">
+                  {readyFileState.file.name}
+                </span>
+              </div>
+
+              {readyFileState.previewUrl && (
+                <div className="bg-white rounded-xl p-1.5 max-h-40 overflow-hidden flex items-center justify-center">
+                  <img
+                    src={readyFileState.previewUrl}
+                    alt="معاينة الكشف"
+                    className="max-h-36 object-contain rounded"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-2">
+                {readyFileState.canNativeShare && (
+                  <button
+                    type="button"
+                    onClick={handleInstantRetryNativeShare}
+                    className="w-full py-2.5 px-4 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-black flex items-center justify-center gap-2 shadow-md transition cursor-pointer"
+                  >
+                    <Send className="w-4 h-4" />
+                    <span>اضغط هنا لإرسال الملف فوراً عبر واتساب ⚡</span>
+                  </button>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => downloadBlobFile(readyFileState.file)}
+                    className="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-amber-400" />
+                    <span>حفظ الملف بالجهاز</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openWhatsApp({
+                        phone: phone.trim(),
+                        text: `مرفق ${readyFileState.kind === 'image' ? 'صورة' : 'ملف PDF'} ${subtitle || title}`,
+                        type: readyFileState.targetApp,
+                        countryCode: selectedCountryCode,
+                      })
+                    }
+                    className="py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>
+                      فتح {readyFileState.targetApp === 'business' ? 'واتساب للأعمال' : 'واتساب'}
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
           )}

@@ -43,6 +43,8 @@ import {
   Share2,
 } from 'lucide-react';
 import { generateFinancialReportText, openWhatsApp } from '../utils/shareUtils';
+import { exportElementToImage, exportElementToPdf } from '../utils/pdfExport';
+import { buildFinancialStatementHtmlElement } from '../utils/statementRender';
 import { WhatsAppShareModal } from './WhatsAppShareModal';
 
 export type FinanceViewTab =
@@ -1912,7 +1914,45 @@ export const FinancesPage: React.FC<Props> = ({
               ? 'المصاريف التشغيلية'
               : 'الملخص المالي الشامل'
           }`}
+          countryCode={settings.defaultCountryCode || '+963'}
+          allowEmptyPhone={true}
           messageText={currentReportText}
+          onGenerateImageFile={async () => {
+            const { element, cleanup } = buildFinancialStatementHtmlElement({
+              reportType: activeTab,
+              settings,
+              orders,
+              expenses,
+              purchaseInvoices,
+              currency,
+              exchangeRate,
+            });
+            try {
+              return await exportElementToImage(element, `كشف_حساب_${activeTab}.png`, {
+                autoDownload: false,
+              });
+            } finally {
+              cleanup();
+            }
+          }}
+          onGeneratePdfFile={async () => {
+            const { element, cleanup } = buildFinancialStatementHtmlElement({
+              reportType: activeTab,
+              settings,
+              orders,
+              expenses,
+              purchaseInvoices,
+              currency,
+              exchangeRate,
+            });
+            try {
+              return await exportElementToPdf(element, `كشف_حساب_${activeTab}.pdf`, {
+                autoDownload: false,
+              });
+            } finally {
+              cleanup();
+            }
+          }}
           onClose={() => setIsShareModalOpen(false)}
         />
       )}

@@ -25,6 +25,7 @@ import {
   generatePurchaseInvoiceText,
   openWhatsApp,
 } from '../utils/shareUtils';
+import { exportElementToImage, exportElementToPdf } from '../utils/pdfExport';
 import { SignaturePadModal } from './SignaturePadModal';
 import { WhatsAppShareModal } from './WhatsAppShareModal';
 
@@ -46,6 +47,7 @@ export const PurchaseInvoiceViewModal: React.FC<Props> = ({
   const [currentInvoice, setCurrentInvoice] = useState<SupplierPurchaseInvoice>(initialInvoice);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [signingTarget, setSigningTarget] = useState<'receiver' | 'supplier' | null>(null);
+  const invoicePaperRef = React.useRef<HTMLDivElement>(null);
 
   const currency = currentInvoice.currency || defaultCurrency;
   const messageText = generatePurchaseInvoiceText(currentInvoice, settings.workshopName, currency);
@@ -176,7 +178,7 @@ export const PurchaseInvoiceViewModal: React.FC<Props> = ({
           </div>
 
           {/* Printable Invoice Container */}
-          <div className="flex-1 overflow-y-auto p-4 sm:p-8 bg-white print:p-0 space-y-6">
+          <div ref={invoicePaperRef} className="flex-1 overflow-y-auto p-4 sm:p-8 bg-white print:p-0 space-y-6">
             {/* Header */}
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between border-b-2 border-amber-500 pb-5 gap-4">
               <div>
@@ -542,7 +544,26 @@ export const PurchaseInvoiceViewModal: React.FC<Props> = ({
           title="مشاركة فاتورة الشراء والتوريد"
           subtitle={`فاتورة: ${currentInvoice.invoiceNumber} - المورد: ${currentInvoice.supplierName}`}
           defaultPhone={currentInvoice.supplierPhone}
+          countryCode={settings.defaultCountryCode || '+963'}
           messageText={messageText}
+          onGenerateImageFile={async () => {
+            if (!invoicePaperRef.current) return null;
+            const cleanSupplier = (currentInvoice.supplierName || 'مورد').replace(/[\/\\?%*:|"<>]/g, '-').trim();
+            return exportElementToImage(
+              invoicePaperRef.current,
+              `فاتورة_شراء_${cleanSupplier}_${currentInvoice.invoiceNumber}.png`,
+              { autoDownload: false }
+            );
+          }}
+          onGeneratePdfFile={async () => {
+            if (!invoicePaperRef.current) return null;
+            const cleanSupplier = (currentInvoice.supplierName || 'مورد').replace(/[\/\\?%*:|"<>]/g, '-').trim();
+            return exportElementToPdf(
+              invoicePaperRef.current,
+              `فاتورة_شراء_${cleanSupplier}_${currentInvoice.invoiceNumber}.pdf`,
+              { autoDownload: false }
+            );
+          }}
           onClose={() => setIsShareModalOpen(false)}
         />
       )}

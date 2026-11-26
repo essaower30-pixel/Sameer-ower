@@ -26,12 +26,16 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import { generateCustomerInvoiceText } from '../utils/shareUtils';
+import { exportElementToImage, exportElementToPdf } from '../utils/pdfExport';
+import { buildCustomerInvoiceHtmlElement } from '../utils/statementRender';
 import { WhatsAppShareModal } from './WhatsAppShareModal';
+import { WorkshopSettings } from '../types';
 
 interface Props {
   order: CustomerOrder;
   currency: string;
   workshopName: string;
+  settings?: WorkshopSettings;
   onEdit: (order: CustomerOrder) => void;
   onDelete: (orderId: string) => void;
   onViewInvoice: (order: CustomerOrder) => void;
@@ -43,6 +47,7 @@ export const OrderCard: React.FC<Props> = ({
   order,
   currency: defaultCurrency,
   workshopName,
+  settings,
   onEdit,
   onDelete,
   onViewInvoice,
@@ -344,9 +349,40 @@ export const OrderCard: React.FC<Props> = ({
           title="مشاركة فاتورة البيع"
           subtitle={`فاتورة #${order.orderNumber} - الزبون: ${order.customerName}`}
           defaultPhone={order.customerPhone}
+          countryCode={settings?.defaultCountryCode || '+963'}
           messageText={invoiceText}
           onUpdatePhone={(newPhone) => {
             onEdit({ ...order, customerPhone: newPhone });
+          }}
+          onGenerateImageFile={async () => {
+            const { element, cleanup } = buildCustomerInvoiceHtmlElement(
+              order,
+              settings || { workshopName },
+              currency
+            );
+            try {
+              const cleanCustomer = (order.customerName || 'الزبون').replace(/[\/\\?%*:|"<>]/g, '-').trim();
+              return await exportElementToImage(element, `فاتورة_${cleanCustomer}_${order.orderNumber}.png`, {
+                autoDownload: false,
+              });
+            } finally {
+              cleanup();
+            }
+          }}
+          onGeneratePdfFile={async () => {
+            const { element, cleanup } = buildCustomerInvoiceHtmlElement(
+              order,
+              settings || { workshopName },
+              currency
+            );
+            try {
+              const cleanCustomer = (order.customerName || 'الزبون').replace(/[\/\\?%*:|"<>]/g, '-').trim();
+              return await exportElementToPdf(element, `فاتورة_${cleanCustomer}_${order.orderNumber}.pdf`, {
+                autoDownload: false,
+              });
+            } finally {
+              cleanup();
+            }
           }}
           onClose={() => setIsShareModalOpen(false)}
         />

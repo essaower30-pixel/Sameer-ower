@@ -167,11 +167,13 @@ export async function exportElementToPdf(
     let canvasHeight = 1160;
 
     try {
-      // High-res JPEG for crisp, compact A4 PDF
+      // High-res JPEG for crisp, compact A4 PDF (skipFonts prevents stalling on external Google Fonts CSS)
       imgData = await htmlToImageJpeg(a4Element, {
-        quality: 0.95,
-        pixelRatio: 3.0,
+        quality: 0.94,
+        pixelRatio: 2.0,
         backgroundColor: '#ffffff',
+        skipFonts: true,
+        cacheBust: false,
       });
 
       const tmpImg = new Image();
@@ -179,7 +181,7 @@ export async function exportElementToPdf(
       await new Promise<void>((r) => {
         tmpImg.onload = () => r();
         tmpImg.onerror = () => r();
-        setTimeout(r, 600);
+        setTimeout(r, 400);
       });
       canvasWidth = tmpImg.width || 1640;
       canvasHeight = tmpImg.height || 2320;
@@ -192,7 +194,7 @@ export async function exportElementToPdf(
         logging: false,
         backgroundColor: '#ffffff',
         windowWidth: 820,
-        imageTimeout: 15000,
+        imageTimeout: 10000,
       });
       imgData = canvas.toDataURL('image/jpeg', 0.92);
       canvasWidth = canvas.width;
@@ -248,8 +250,7 @@ export async function exportElementToPdf(
 /**
  * Converts invoice into a high-resolution PNG image formatted for WhatsApp.
  * - Standard A4 proportions (not squeezed or elongated).
- * - Full width preview in WhatsApp without black borders.
- * - In-memory File for sharing directly to WhatsApp without downloading to gallery/files first.
+ * - Fast rendering (~300ms) so transient user activation stays valid for navigator.share.
  */
 export async function exportElementToImage(
   element: HTMLElement,
@@ -264,23 +265,23 @@ export async function exportElementToImage(
     let blob: Blob | null = null;
 
     try {
-      // Export as Ultra HD PNG blob at pixelRatio 3.5 (~2870px width)
-      // This ensures text remains razor-sharp even when deeply zoomed on high-DPI smartphone screens
+      // Export as crisp HD PNG blob at pixelRatio 2.0 (1640px wide) without stalling on remote fonts
       blob = await htmlToImageBlob(a4Element, {
-        pixelRatio: 3.5,
+        pixelRatio: 2.0,
         backgroundColor: '#ffffff',
-        cacheBust: true,
+        skipFonts: true,
+        cacheBust: false,
       });
     } catch (primaryErr) {
       console.warn('html-to-image failed, trying html2canvas-pro fallback:', primaryErr);
       const canvas = await html2canvas(a4Element, {
-        scale: 3.5,
+        scale: 2.0,
         useCORS: true,
         allowTaint: false,
         logging: false,
         backgroundColor: '#ffffff',
         windowWidth: 820,
-        imageTimeout: 15000,
+        imageTimeout: 10000,
       });
 
       blob = await new Promise<Blob | null>((resolve) =>
@@ -292,14 +293,7 @@ export async function exportElementToImage(
 
     // Trigger download ONLY if explicitly requested (e.g., user clicked 'حفظ كصورة')
     if (options.autoDownload) {
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      downloadBlobFile(new File([blob], fileName, { type: 'image/png' }));
     }
 
     const file = new File([blob], fileName, { type: 'image/png' });
@@ -309,6 +303,66 @@ export async function exportElementToImage(
     throw error;
   } finally {
     cleanup();
+  }
+}
+
+/**
+ * Triggers a browser download for a generated File or Blob.
+ */
+export function downloadBlobFile(file: File | Blob, fallbackName = 'document'): void {
+  const name = file instanceof File ? file.name : fallbackName;
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 2500);
+}
+
+export type ShareFileStatus = 'shared' | 'aborted' | 'not_allowed' | 'unsupported';
+
+/**
+ * Shares any file (PDF or Image) natively via Web Share API and reports exact status.
+ */
+export async function shareFileWithStatus(
+  file: File,
+  title: string = 'فاتورة',
+  text?: string
+): Promise<ShareFileStatus> {
+  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
+    return 'unsupported';
+  }
+  if (typeof navigator.canShare === 'function') {
+    try {
+      if (!navigator.canShare({ files: [file] })) {
+        return 'unsupported';
+      }
+    } catch {
+      return 'unsupported';
+    }
+  }
+  try {
+    const shareData: ShareData = {
+      files: [file],
+      title,
+    };
+    if (text) {
+      shareData.text = text;
+    }
+    await navigator.share(shareData);
+    return 'shared';
+  } catch (e: any) {
+    if (e?.name === 'AbortError') {
+      return 'aborted';
+    }
+    if (e?.name === 'NotAllowedError') {
+      console.warn('Web Share NotAllowedError (needs direct click):', e);
+      return 'not_allowed';
+    }
+    console.warn('Native file share failed:', e);
+    return 'unsupported';
   }
 }
 
@@ -327,23 +381,6 @@ export async function shareFileDirectly(
   title: string = 'فاتورة',
   text?: string
 ): Promise<boolean> {
-  if (typeof navigator !== 'undefined' && navigator.canShare && navigator.canShare({ files: [file] })) {
-    try {
-      const shareData: ShareData = {
-        files: [file],
-        title,
-      };
-      if (text) {
-        shareData.text = text;
-      }
-      await navigator.share(shareData);
-      return true;
-    } catch (e: any) {
-      if (e?.name !== 'AbortError') {
-        console.warn('Native file share failed', e);
-      }
-      return false;
-    }
-  }
-  return false;
+  const status = await shareFileWithStatus(file, title, text);
+  return status === 'shared';
 }

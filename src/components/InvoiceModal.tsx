@@ -37,7 +37,7 @@ import {
 import { SignaturePadModal } from './SignaturePadModal';
 import { WhatsAppShareModal } from './WhatsAppShareModal';
 import { CustomerPaymentModal } from './CustomerPaymentModal';
-import { exportElementToPdf, exportElementToImage, shareFileDirectly } from '../utils/pdfExport';
+import { exportElementToPdf, exportElementToImage, shareFileDirectly, downloadBlobFile } from '../utils/pdfExport';
 
 interface Props {
   order: CustomerOrder | null;
@@ -197,17 +197,17 @@ export const InvoiceModal: React.FC<Props> = ({
         const appLabel = appType === 'business' ? 'واتساب للأعمال' : 'واتساب';
 
         // Share the PDF file directly via native sharing (without saving to phone storage)
-        if (typeof navigator !== 'undefined' && navigator.canShare && navigator.canShare({ files: [file] })) {
-          const shared = await shareFileDirectly(
-            file,
-            `فاتورة ${currentOrder.orderNumber} - ${cleanCustomer}`,
-            `فاتورة رسمية رقم ${currentOrder.orderNumber} للزبون: ${currentOrder.customerName} - هاتف: ${targetPhone || ''}`
-          );
-          if (shared) {
-            setPdfSuccessMessage(`✅ جاري فتح قائمة المشاركة... اختر أيقونة (${appLabel}) لإرسال ملف الـ PDF كملف رسمي.`);
-          }
+        const shared = await shareFileDirectly(
+          file,
+          `فاتورة ${currentOrder.orderNumber} - ${cleanCustomer}`,
+          `فاتورة رسمية رقم ${currentOrder.orderNumber} للزبون: ${currentOrder.customerName} - هاتف: ${targetPhone || ''}`
+        );
+
+        if (shared) {
+          setPdfSuccessMessage(`✅ جاري فتح قائمة المشاركة... اختر أيقونة (${appLabel}) لإرسال ملف الـ PDF كملف رسمي.`);
         } else {
-          // If native file sharing is not supported (e.g. desktop), open customer chat directly and download PDF
+          // Download real PDF file and open customer chat so user can attach it
+          downloadBlobFile(file);
           const pdfIntroText = `السلام عليكم ${currentOrder.customerName || ''}، مرفق ملف الفاتورة الرسمية PDF رقم (${currentOrder.orderNumber}) من ورشة ${settings.workshopName}.`;
           openWhatsApp({
             phone: targetPhone,
@@ -215,16 +215,6 @@ export const InvoiceModal: React.FC<Props> = ({
             type: appType,
             countryCode: settings.defaultCountryCode || '+963',
           });
-          // Also trigger download so user can attach it easily
-          const downloadUrl = URL.createObjectURL(file);
-          const a = document.createElement('a');
-          a.href = downloadUrl;
-          a.download = fileName;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          setTimeout(() => URL.revokeObjectURL(downloadUrl), 2000);
-
           setPdfSuccessMessage(`✅ تم فتح محادثة الزبون في ${appLabel} وتحميل ملف الـ PDF لإرفاقه مباشرة.`);
         }
         setTimeout(() => setPdfSuccessMessage(null), 6000);
@@ -264,36 +254,32 @@ export const InvoiceModal: React.FC<Props> = ({
       const cleanCustomer = (currentOrder.customerName || 'الزبون').replace(/[\/\\?%*:|"<>]/g, '-').trim();
       const fileName = `فاتورة_${cleanCustomer}_${currentOrder.orderNumber}.png`;
 
-      // 1. Generate high-resolution image in memory only - NEVER download to phone storage!
+      // 1. Generate high-resolution image in memory first (no clipboard call before navigator.share!)
       const file = await exportElementToImage(invoicePaperRef.current, fileName, { autoDownload: false });
-      
+
       if (file) {
-        // 2. Also copy image to clipboard in case user wants to paste it
-        await copyImageBlobToClipboard(file);
-
         const appLabel = appType === 'business' ? 'واتساب للأعمال' : 'واتساب';
-
-        // 3. Share the REAL image file directly with caption text attached as shown in screenshot!
         const imageCaption = `السلام عليكم ${currentOrder.customerName || ''}،\nمرفق صورة فاتورة رقم ${currentOrder.orderNumber} من ${settings.workshopName}`;
-        if (typeof navigator !== 'undefined' && navigator.canShare && navigator.canShare({ files: [file] })) {
-          setPdfSuccessMessage(`⚡ جاري فتح المشاركة... اختر أيقونة (${appLabel}) في الصف الأول لإرسال صورة الفاتورة فوراً.`);
-          const shared = await shareFileDirectly(
-            file,
-            `فاتورة ${currentOrder.orderNumber} - ${cleanCustomer}`,
-            imageCaption
-          );
-          if (shared) {
-            setPdfSuccessMessage(`✅ تم إرسال صورة الفاتورة إلى ${appLabel} بنجاح!`);
-          }
+
+        const shared = await shareFileDirectly(
+          file,
+          `فاتورة ${currentOrder.orderNumber} - ${cleanCustomer}`,
+          imageCaption
+        );
+
+        if (shared) {
+          setPdfSuccessMessage(`✅ تم إرسال صورة الفاتورة إلى ${appLabel} بنجاح!`);
         } else {
-          // Fallback if browser does not support sharing files (e.g. desktop)
+          // Download real image file and copy to clipboard instead of sending plain text only
+          downloadBlobFile(file);
+          await copyImageBlobToClipboard(file);
           openWhatsApp({
             phone: targetPhone,
-            text: imageCaption,
+            text: `مرفق صورة الفاتورة رقم ${currentOrder.orderNumber}`,
             type: appType,
             countryCode: settings.defaultCountryCode || '+963',
           });
-          setPdfSuccessMessage(`✅ تم فتح محادثة الزبون في ${appLabel} مباشرة برقم هاتفه.`);
+          setPdfSuccessMessage(`✅ تم حفظ صورة الفاتورة ونسخها وفتح ${appLabel} لإرفاقها مباشرة.`);
         }
         setTimeout(() => setPdfSuccessMessage(null), 7000);
       }
@@ -1164,6 +1150,24 @@ export const InvoiceModal: React.FC<Props> = ({
             const appLabel = appType === 'business' ? 'واتساب للأعمال' : 'واتساب';
             setPdfSuccessMessage(`⚡ تم فتح محادثة الزبون في ${appLabel} مع نص الفاتورة جاهزاً للإرسال!`);
             setTimeout(() => setPdfSuccessMessage(null), 5000);
+          }}
+          onGenerateImageFile={async () => {
+            if (!invoicePaperRef.current) return null;
+            const cleanCustomer = (currentOrder.customerName || 'الزبون').replace(/[\/\\?%*:|"<>]/g, '-').trim();
+            return exportElementToImage(
+              invoicePaperRef.current,
+              `فاتورة_${cleanCustomer}_${currentOrder.orderNumber}.png`,
+              { autoDownload: false }
+            );
+          }}
+          onGeneratePdfFile={async () => {
+            if (!invoicePaperRef.current) return null;
+            const cleanCustomer = (currentOrder.customerName || 'الزبون').replace(/[\/\\?%*:|"<>]/g, '-').trim();
+            return exportElementToPdf(
+              invoicePaperRef.current,
+              `فاتورة_${cleanCustomer}_${currentOrder.orderNumber}.pdf`,
+              { autoDownload: false }
+            );
           }}
           onSendAsImage={(phoneOverride, appType) => {
             executeShareImage(phoneOverride, appType);
