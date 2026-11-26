@@ -401,52 +401,21 @@ export const OrderFormModal: React.FC<Props> = ({
     let defaultW = 0;
     let defaultH = 0;
 
-    // Default kitchen initial components
-    const defaultKitchenComponents = category === 'kitchens' ? [
-      {
-        id: `kc-${Date.now()}-1`,
-        name: 'درف وخزائن هاي غلوس تركي/ألماني فائق اللمعان',
-        categoryType: 'doors' as const,
-        quantity: 4,
-        unit: 'متر طولي',
-        unitCost: 35,
-        unitPrice: 65,
-        totalPrice: 260,
-      },
-      {
-        id: `kc-${Date.now()}-2`,
-        name: 'رخام كاونتر كوارتز تركي معالج مع الحواف',
-        categoryType: 'countertop' as const,
-        quantity: 4,
-        unit: 'متر طولي',
-        unitCost: 25,
-        unitPrice: 50,
-        totalPrice: 200,
-      },
-      {
-        id: `kc-${Date.now()}-3`,
-        name: 'طقم مفصلات هيدروليك بلوم Blum سوفت كلوز',
-        categoryType: 'hardware' as const,
-        quantity: 1,
-        unit: 'طقم كامل',
-        unitCost: 20,
-        unitPrice: 40,
-        totalPrice: 40,
-      },
-    ] : [];
+    // Default kitchen initial components: Start empty so the workshop owner adds them optionally
+    const defaultKitchenComponents: any[] = [];
 
-    const initialAddPrice = defaultKitchenComponents.reduce((sum, c) => sum + c.totalPrice, 0);
-    const initialAddCost = defaultKitchenComponents.reduce((sum, c) => sum + ((c.unitCost || 0) * c.quantity), 0);
+    const initialAddPrice = 0;
+    const initialAddCost = 0;
 
     const initialOptions = {
       boxAllowanceCm: category === 'shutters' ? 30 : undefined,
       kitchenLayout: category === 'kitchens' ? 'شكل حرف L (زاوية)' : undefined,
       kitchenCabinetBody: category === 'kitchens' ? 'خشب لاتيه إندونيسي 18ملم مقاوم للرطوبة' : undefined,
       kitchenDoorsType: category === 'kitchens' ? 'خشب هاي غلوس High Gloss ألماني/تركي فائق اللمعان' : undefined,
-      kitchenCountertop: category === 'kitchens' ? 'رخام كوارتز تركي معالج (مقاوم للبقع)' : undefined,
-      kitchenHingesAndSlides: category === 'kitchens' ? 'مفصلات ومجاري بلوم Blum نمساوي هيدروليك سوفت كلوز' : undefined,
+      kitchenCountertop: undefined,
+      kitchenHingesAndSlides: undefined,
       kitchenComponentsRollup: true,
-      kitchenComponents: category === 'kitchens' ? defaultKitchenComponents : undefined,
+      kitchenComponents: category === 'kitchens' ? [] : undefined,
     };
 
     const metrics = calculateItemMetrics({
@@ -1039,10 +1008,14 @@ export const OrderFormModal: React.FC<Props> = ({
                           {item.category === 'kitchens'
                             ? `(${item.totalArea} متر جر × ${formatCurrency(item.pricePerMeter, currency)}${
                                 item.additionalPrice > 0
-                                  ? ` + إضافات الرخام والمفصلات ${formatCurrency(
+                                  ? ` + إضافات (${
+                                      item.options?.kitchenComponents && item.options.kitchenComponents.length > 0
+                                        ? item.options.kitchenComponents.map((c) => c.name.split(':')[0].trim()).join('، ')
+                                        : 'اختيارية'
+                                    }: ${formatCurrency(
                                       item.additionalPrice * item.quantity,
                                       currency
-                                    )}`
+                                    )})`
                                   : ''
                               })`
                             : `(${item.totalArea} م² × ${formatCurrency(item.pricePerMeter, currency)}${

@@ -175,6 +175,20 @@ export const InvoiceModal: React.FC<Props> = ({
     if (!invoicePaperRef.current) return;
     setIsGeneratingPdf(true);
     try {
+      const targetPhone = phoneToUse !== undefined && phoneToUse.trim() ? phoneToUse.trim() : currentOrder.customerPhone;
+
+      // Persist phone to order if modified
+      if (phoneToUse && phoneToUse.trim() && phoneToUse.trim() !== currentOrder.customerPhone) {
+        const updated: CustomerOrder = {
+          ...currentOrder,
+          customerPhone: phoneToUse.trim(),
+        };
+        setCurrentOrder(updated);
+        if (onUpdateOrder) {
+          onUpdateOrder(updated);
+        }
+      }
+
       const cleanCustomer = (currentOrder.customerName || 'الزبون').replace(/[\/\\?%*:|"<>]/g, '-').trim();
       const fileName = `فاتورة_${cleanCustomer}_${currentOrder.orderNumber}.pdf`;
       // Generate in memory only - NEVER download to device memory!
@@ -187,16 +201,33 @@ export const InvoiceModal: React.FC<Props> = ({
           const shared = await shareFileDirectly(
             file,
             `فاتورة ${currentOrder.orderNumber} - ${cleanCustomer}`,
-            `فاتورة رقم ${currentOrder.orderNumber} - ${settings.workshopName}`
+            `فاتورة رسمية رقم ${currentOrder.orderNumber} للزبون: ${currentOrder.customerName} - هاتف: ${targetPhone || ''}`
           );
           if (shared) {
-            setPdfSuccessMessage(`جاري فتح قائمة المشاركة... اختر أيقونة (${appLabel}) لإرسال ملف الـ PDF.`);
+            setPdfSuccessMessage(`✅ جاري فتح قائمة المشاركة... اختر أيقونة (${appLabel}) لإرسال ملف الـ PDF كملف رسمي.`);
           }
         } else {
-          // If native file sharing is not supported (e.g. desktop), notify user without forced download
-          setPdfSuccessMessage(`مشاركة الملفات المباشرة غير مدعومة في متصفحك. يمكنك استخدام زر "تحميل ملف PDF" لحفظها.`);
+          // If native file sharing is not supported (e.g. desktop), open customer chat directly and download PDF
+          const pdfIntroText = `السلام عليكم ${currentOrder.customerName || ''}، مرفق ملف الفاتورة الرسمية PDF رقم (${currentOrder.orderNumber}) من ورشة ${settings.workshopName}.`;
+          openWhatsApp({
+            phone: targetPhone,
+            text: pdfIntroText,
+            type: appType,
+            countryCode: settings.defaultCountryCode || '+963',
+          });
+          // Also trigger download so user can attach it easily
+          const downloadUrl = URL.createObjectURL(file);
+          const a = document.createElement('a');
+          a.href = downloadUrl;
+          a.download = fileName;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(downloadUrl), 2000);
+
+          setPdfSuccessMessage(`✅ تم فتح محادثة الزبون في ${appLabel} وتحميل ملف الـ PDF لإرفاقه مباشرة.`);
         }
-        setTimeout(() => setPdfSuccessMessage(null), 5000);
+        setTimeout(() => setPdfSuccessMessage(null), 6000);
       }
     } catch (err: any) {
       if (err?.name !== 'AbortError') {
@@ -208,7 +239,7 @@ export const InvoiceModal: React.FC<Props> = ({
     }
   };
 
-  // Share Invoice Image directly to WhatsApp (Standard or Business) with customer phone & clipboard image
+  // Share Invoice Image directly to WhatsApp (Standard or Business) with customer phone & real image file
   const executeShareImage = async (
     phoneToUse?: string,
     appType: 'standard' | 'business' | 'auto' = 'business'
@@ -233,30 +264,39 @@ export const InvoiceModal: React.FC<Props> = ({
       const cleanCustomer = (currentOrder.customerName || 'الزبون').replace(/[\/\\?%*:|"<>]/g, '-').trim();
       const fileName = `فاتورة_${cleanCustomer}_${currentOrder.orderNumber}.png`;
 
-      // 1. Generate image in memory only - NEVER download to phone memory!
+      // 1. Generate high-resolution image in memory only - NEVER download to phone storage!
       const file = await exportElementToImage(invoicePaperRef.current, fileName, { autoDownload: false });
       
-      // 2. Copy image to clipboard so user can paste it (Paste) directly inside customer's chat
-      let copied = false;
       if (file) {
-        copied = await copyImageBlobToClipboard(file);
-      }
+        // 2. Also copy image to clipboard in case user wants to paste it
+        await copyImageBlobToClipboard(file);
 
-      // 3. Open WhatsApp or WhatsApp Business DIRECTLY to customer chat with phone number!
-      openWhatsApp({
-        phone: targetPhone,
-        text: messageText,
-        type: appType,
-        countryCode: settings.defaultCountryCode || '+963',
-      });
+        const appLabel = appType === 'business' ? 'واتساب للأعمال' : 'واتساب';
 
-      const appLabel = appType === 'business' ? 'واتساب للأعمال' : 'واتساب';
-      if (copied) {
-        setPdfSuccessMessage(`✅ تم فتح محادثة الزبون في ${appLabel} مباشرة، ونُسخت صورة الفاتورة! يمكنك لصقها (Paste) داخل المحادثة لإرسالها كصورة فوراً.`);
-      } else {
-        setPdfSuccessMessage(`✅ تم فتح محادثة الزبون في ${appLabel} مباشرة برقم هاتفه.`);
+        // 3. Share the REAL image file directly with caption text attached as shown in screenshot!
+        const imageCaption = `السلام عليكم ${currentOrder.customerName || ''}،\nمرفق صورة فاتورة رقم ${currentOrder.orderNumber} من ${settings.workshopName}`;
+        if (typeof navigator !== 'undefined' && navigator.canShare && navigator.canShare({ files: [file] })) {
+          setPdfSuccessMessage(`⚡ جاري فتح المشاركة... اختر أيقونة (${appLabel}) في الصف الأول لإرسال صورة الفاتورة فوراً.`);
+          const shared = await shareFileDirectly(
+            file,
+            `فاتورة ${currentOrder.orderNumber} - ${cleanCustomer}`,
+            imageCaption
+          );
+          if (shared) {
+            setPdfSuccessMessage(`✅ تم إرسال صورة الفاتورة إلى ${appLabel} بنجاح!`);
+          }
+        } else {
+          // Fallback if browser does not support sharing files (e.g. desktop)
+          openWhatsApp({
+            phone: targetPhone,
+            text: imageCaption,
+            type: appType,
+            countryCode: settings.defaultCountryCode || '+963',
+          });
+          setPdfSuccessMessage(`✅ تم فتح محادثة الزبون في ${appLabel} مباشرة برقم هاتفه.`);
+        }
+        setTimeout(() => setPdfSuccessMessage(null), 7000);
       }
-      setTimeout(() => setPdfSuccessMessage(null), 7000);
     } catch (err: any) {
       if (err?.name !== 'AbortError') {
         console.error(err);
@@ -678,7 +718,7 @@ export const InvoiceModal: React.FC<Props> = ({
                                   {item.options.kitchenDoorsType && (
                                     <span><strong className="text-orange-950 font-black">الدرف:</strong> {item.options.kitchenDoorsType}</span>
                                   )}
-                                  {item.options.kitchenCountertop && (
+                                  {item.options.kitchenCountertop && !item.options.kitchenCountertop.startsWith('بدون') && (
                                     <span><strong className="text-orange-950 font-black">الرخام:</strong> {item.options.kitchenCountertop}</span>
                                   )}
                                   {item.options.kitchenCabinetBody && (
@@ -1102,6 +1142,7 @@ export const InvoiceModal: React.FC<Props> = ({
           defaultPhone={currentOrder.customerPhone}
           countryCode={settings.defaultCountryCode || '+963'}
           messageText={messageText}
+          initialMode="all"
           onUpdatePhone={(newPhone) => {
             const updated: CustomerOrder = {
               ...currentOrder,
@@ -1112,14 +1153,32 @@ export const InvoiceModal: React.FC<Props> = ({
               onUpdateOrder(updated);
             }
           }}
+          onSendAsText={(phoneOverride, appType) => {
+            const phoneToUse = phoneOverride || currentOrder.customerPhone;
+            openWhatsApp({
+              phone: phoneToUse,
+              text: messageText,
+              type: appType,
+              countryCode: settings.defaultCountryCode || '+963',
+            });
+            const appLabel = appType === 'business' ? 'واتساب للأعمال' : 'واتساب';
+            setPdfSuccessMessage(`⚡ تم فتح محادثة الزبون في ${appLabel} مع نص الفاتورة جاهزاً للإرسال!`);
+            setTimeout(() => setPdfSuccessMessage(null), 5000);
+          }}
+          onSendAsImage={(phoneOverride, appType) => {
+            executeShareImage(phoneOverride, appType);
+          }}
+          onSendAsPdf={(phoneOverride, appType) => {
+            executeSharePdf(phoneOverride, appType);
+          }}
           onSharePdf={(phoneOverride, appType) => {
             executeSharePdf(phoneOverride, appType);
           }}
-          onDownloadPdf={handleDownloadPdf}
           onShareImage={(phoneOverride, appType) => {
             executeShareImage(phoneOverride, appType);
           }}
           onShareImageFile={executeShareImageFile}
+          onDownloadPdf={handleDownloadPdf}
           onDownloadImage={handleDownloadImage}
           onClose={() => setIsShareModalOpen(false)}
         />

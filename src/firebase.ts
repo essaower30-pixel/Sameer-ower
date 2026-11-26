@@ -21,13 +21,18 @@ try {
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 // Initialize Firestore with specific database ID and forced long polling for maximum reliability across proxies and mobile networks
+const rawConfig = firebaseConfig as Record<string, any>;
+const firestoreDatabaseId = rawConfig.firestoreDatabaseId;
+
 let firestoreDb: Firestore;
 try {
-  firestoreDb = initializeFirestore(app, {
-    experimentalForceLongPolling: true,
-  }, firebaseConfig.firestoreDatabaseId);
+  firestoreDb = firestoreDatabaseId
+    ? initializeFirestore(app, { experimentalForceLongPolling: true }, firestoreDatabaseId)
+    : initializeFirestore(app, { experimentalForceLongPolling: true });
 } catch {
-  firestoreDb = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  firestoreDb = firestoreDatabaseId
+    ? getFirestore(app, firestoreDatabaseId)
+    : getFirestore(app);
 }
 
 export const db = firestoreDb;

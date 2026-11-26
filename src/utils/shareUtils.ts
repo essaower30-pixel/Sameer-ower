@@ -390,7 +390,9 @@ export function generateCustomerInvoiceText(order: CustomerOrder, workshopName: 
       lines.push(`▫️ إجمالي المساحة: ${item.totalArea} م²`);
     }
     lines.push(`▫️ الإجمالي: ${formatCurrency(item.totalPrice, currency)}`);
-    if (item.additionalPrice > 0 || item.additionalName) {
+    if (item.category === 'kitchens' && item.options?.kitchenComponents && item.options.kitchenComponents.length > 0) {
+      lines.push(`▫️ الإضافات المشمولة: ${item.options.kitchenComponents.map((c) => `${c.name} (${c.quantity} ${c.unit})`).join('، ')}`);
+    } else if (item.additionalPrice > 0 || item.additionalName) {
       lines.push(`▫️ إضافات: ${item.additionalName || 'إكسسوار'} (+${formatCurrency(item.additionalPrice, currency)})`);
     }
     lines.push('');

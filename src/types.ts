@@ -118,6 +118,7 @@ export interface CustomerOrder {
 }
 
 export interface WorkshopSettings {
+  workshopId?: string; // معرّف ورمز الورشة المشفر والمستقل
   workshopName: string;
   ownerName: string;
   phone: string;
@@ -315,6 +316,7 @@ export const EXPENSE_CATEGORIES: Record<ExpenseCategory, { label: string; icon: 
 };
 
 export const DEFAULT_SETTINGS: WorkshopSettings = {
+  workshopId: 'WRK-9482-ALUM',
   workshopName: 'ورشة الفن الحديث للألمنيوم والديكور',
   ownerName: 'المعلم أبو أحمد',
   phone: '0599000000',

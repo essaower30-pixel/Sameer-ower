@@ -1,4 +1,4 @@
-const CACHE_NAME = 'workshop-cache-v17-20261011-direct-whatsapp-fix';
+const CACHE_NAME = 'workshop-cache-v18-20261126-pwa-build-fix';
 const PRECACHE_ASSETS = [
   '/',
   '/manifest.webmanifest',
@@ -140,7 +140,7 @@ self.addEventListener('fetch', (event) => {
 
           const response = await Promise.race([fetchPromise, timeoutPromise]);
 
-          // If redirected to cookie check or auth bridge or 403 error on external mobile devices, fallback to cached HTML
+          // If redirected to cookie check or auth bridge or 400+/404 error, fallback to cached HTML or root '/'
           if (
             !response ||
             response.status >= 400 ||
@@ -150,6 +150,17 @@ self.addEventListener('fetch', (event) => {
           ) {
             const cached = (await caches.match(event.request)) || (await caches.match('/'));
             if (cached) return cached;
+
+            if (url.pathname !== '/') {
+              try {
+                const rootRes = await fetch('/');
+                if (rootRes && rootRes.status === 200) {
+                  const copy = rootRes.clone();
+                  caches.open(CACHE_NAME).then((cache) => cache.put('/', copy));
+                  return rootRes;
+                }
+              } catch {}
+            }
           }
 
           if (response && response.status === 200) {

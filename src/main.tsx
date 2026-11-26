@@ -5,8 +5,8 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import './index.css';
 
 // Build / Modification Version identifier - synced with public/version.json
-export const APP_BUILD_VERSION = 'v17-20261011-direct-whatsapp-fix';
-const ACTIVE_CACHE_NAME = 'workshop-cache-v17-20261011-direct-whatsapp-fix';
+export const APP_BUILD_VERSION = 'v18-20261126-pwa-build-fix';
+const ACTIVE_CACHE_NAME = 'workshop-cache-v18-20261126-pwa-build-fix';
 
 const isDev = import.meta.env.DEV;
 
@@ -25,7 +25,7 @@ if (typeof window !== 'undefined') {
       localStorage.setItem('al_fann_build_version', APP_BUILD_VERSION);
     } catch {}
   } else {
-    // In production mode: safe background cache cleanup without aggressive auto-reload
+    // In production mode: safe background cache cleanup for legacy caches without wiping active Workbox precache
     try {
       const savedVersion = localStorage.getItem('al_fann_build_version');
       if (savedVersion !== APP_BUILD_VERSION) {
@@ -34,7 +34,7 @@ if (typeof window !== 'undefined') {
           caches.keys().then((keys) => {
             return Promise.all(
               keys
-                .filter((key) => key !== ACTIVE_CACHE_NAME)
+                .filter((key) => key.startsWith('workshop-cache-') && key !== ACTIVE_CACHE_NAME)
                 .map((key) => caches.delete(key))
             );
           }).catch(() => {});

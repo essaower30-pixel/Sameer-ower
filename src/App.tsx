@@ -11,6 +11,7 @@ import {
   SUPPORTED_CURRENCIES,
   OrderPaymentRecord,
   SupplierPaymentRecord,
+  PurchasePaymentStatus,
 } from './types';
 import { getOrderPayments, getSupplierPayments } from './utils/calculator';
 import { INITIAL_ORDERS, INITIAL_EXPENSES, INITIAL_PURCHASE_INVOICES } from './data/mockData';
@@ -25,6 +26,21 @@ import { PurchaseInvoiceViewModal } from './components/PurchaseInvoiceViewModal'
 import { CustomerPaymentModal } from './components/CustomerPaymentModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { testFirestoreConnection } from './firebase';
+import {
+  subscribeToOrders,
+  subscribeToPurchaseInvoices,
+  subscribeToExpenses,
+  subscribeToSettings,
+  syncOrderToFirestore,
+  deleteOrderFromFirestore,
+  syncPurchaseInvoiceToFirestore,
+  deletePurchaseInvoiceFromFirestore,
+  syncExpenseToFirestore,
+  deleteExpenseFromFirestore,
+  syncSettingsToFirestore,
+  loadAllFromFirestore,
+  backupAllToFirestore,
+} from './utils/firestoreSync';
 import {
   Search,
   Filter,
@@ -188,10 +204,71 @@ export default function App() {
     }
   }, [expenses]);
 
-  // Test Firebase connection on initial boot
+  // Test Firebase connection on initial boot and setup Real-time sync
   useEffect(() => {
     testFirestoreConnection();
+
+    let isMounted = true;
+
+    // Check if cloud has data; if not, seed with current data
+    loadAllFromFirestore()
+      .then((cloudData) => {
+        if (!isMounted) return;
+        if (cloudData && (cloudData.orders.length > 0 || cloudData.purchases.length > 0)) {
+          if (cloudData.orders.length > 0) setOrders(cloudData.orders);
+          if (cloudData.purchases.length > 0) setPurchaseInvoices(cloudData.purchases);
+          if (cloudData.expenses.length > 0) setExpenses(cloudData.expenses);
+          if (cloudData.settings) setSettings(cloudData.settings);
+        } else {
+          backupAllToFirestore({
+            settings,
+            orders,
+            purchases: purchaseInvoices,
+            expenses,
+          }).catch(() => {});
+        }
+      })
+      .catch(() => {});
+
+    // Listen for real-time changes from other mobile devices
+    const unsubOrders = subscribeToOrders((cloudOrders) => {
+      if (isMounted && cloudOrders && cloudOrders.length > 0) {
+        setOrders(cloudOrders);
+      }
+    });
+
+    const unsubPurchases = subscribeToPurchaseInvoices((cloudPurchases) => {
+      if (isMounted && cloudPurchases && cloudPurchases.length > 0) {
+        setPurchaseInvoices(cloudPurchases);
+      }
+    });
+
+    const unsubExpenses = subscribeToExpenses((cloudExpenses) => {
+      if (isMounted && cloudExpenses && cloudExpenses.length > 0) {
+        setExpenses(cloudExpenses);
+      }
+    });
+
+    const unsubSettings = subscribeToSettings((cloudSettings) => {
+      if (isMounted && cloudSettings) {
+        setSettings(cloudSettings);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      unsubOrders();
+      unsubPurchases();
+      unsubExpenses();
+      unsubSettings();
+    };
   }, []);
+
+  // Settings Save Handler with cloud sync
+  const handleSaveSettings = (newSettings: WorkshopSettings) => {
+    setSettings(newSettings);
+    syncSettingsToFirestore(newSettings).catch(() => {});
+  };
 
   // Full Restore Handler from Cloud or Backup
   const handleRestoreAllData = (data: {
@@ -204,6 +281,7 @@ export default function App() {
     setOrders(data.orders);
     setPurchaseInvoices(data.purchases);
     setExpenses(data.expenses);
+    backupAllToFirestore(data).catch(() => {});
   };
 
   // Expenses Handlers
@@ -213,10 +291,12 @@ export default function App() {
       id: `exp-${Date.now()}`,
     };
     setExpenses((prev) => [expense, ...prev]);
+    syncExpenseToFirestore(expense).catch(() => {});
   };
 
   const handleDeleteExpense = (id: string) => {
     setExpenses((prev) => prev.filter((e) => e.id !== id));
+    deleteExpenseFromFirestore(id);
   };
 
   // Customer Order Handlers (فواتير البيع)
@@ -231,8 +311,11 @@ export default function App() {
       return [newOrUpdatedOrder, ...prev];
     });
 
+    syncOrderToFirestore(newOrUpdatedOrder).catch(() => {});
+
     if (linkedPurchaseInvoice) {
       setPurchaseInvoices((prev) => [linkedPurchaseInvoice, ...prev]);
+      syncPurchaseInvoiceToFirestore(linkedPurchaseInvoice).catch(() => {});
     }
 
     setIsOrderModalOpen(false);
@@ -252,6 +335,7 @@ export default function App() {
       return [updatedOrder, ...prev];
     });
     setViewingInvoiceOrder(updatedOrder);
+    syncOrderToFirestore(updatedOrder).catch(() => {});
   };
 
   // Quick Collect Payment from Customer (تحصيل دفعة مالية من الزبون)
@@ -316,17 +400,28 @@ export default function App() {
     if (viewingInvoiceOrder && viewingInvoiceOrder.id === orderId && targetUpdatedOrder) {
       setViewingInvoiceOrder(targetUpdatedOrder);
     }
+    if (targetUpdatedOrder) {
+      syncOrderToFirestore(targetUpdatedOrder).catch(() => {});
+    }
   };
 
   const handleDeleteOrder = (orderId: string) => {
     if (confirm('هل أنت متأكد من رغبتك في حذف هذا الطلب؟')) {
       setOrders((prev) => prev.filter((o) => o.id !== orderId));
+      deleteOrderFromFirestore(orderId);
     }
   };
 
   const handleStatusChange = (orderId: string, status: OrderStatus) => {
     setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, status } : o))
+      prev.map((o) => {
+        if (o.id === orderId) {
+          const upd = { ...o, status };
+          syncOrderToFirestore(upd).catch(() => {});
+          return upd;
+        }
+        return o;
+      })
     );
   };
 
@@ -371,6 +466,8 @@ export default function App() {
       return [newOrUpdatedInvoice, ...prev];
     });
 
+    syncPurchaseInvoiceToFirestore(newOrUpdatedInvoice).catch(() => {});
+
     setIsPurchaseModalOpen(false);
     setEditingPurchaseInvoice(null);
   };
@@ -387,11 +484,13 @@ export default function App() {
       return [updatedInvoice, ...prev];
     });
     setViewingPurchaseInvoice(updatedInvoice);
+    syncPurchaseInvoiceToFirestore(updatedInvoice).catch(() => {});
   };
 
   const handleDeletePurchaseInvoice = (invoiceId: string) => {
     if (confirm('هل أنت متأكد من رغبتك في حذف فاتورة الشراء هذه؟')) {
       setPurchaseInvoices((prev) => prev.filter((p) => p.id !== invoiceId));
+      deletePurchaseInvoiceFromFirestore(invoiceId);
     }
   };
 
@@ -410,7 +509,7 @@ export default function App() {
           Number(((inv.paidAmount || 0) + paidMore).toFixed(2))
         );
         const newRemaining = Math.max(0, Number((inv.totalAmount - newPaid).toFixed(2)));
-        const newStatus =
+        const newStatus: PurchasePaymentStatus =
           newRemaining === 0 ? 'paid' : newPaid > 0 ? 'partial' : 'unpaid';
 
         const pmtRecord: SupplierPaymentRecord = {
@@ -422,13 +521,15 @@ export default function App() {
           remainingAfter: newRemaining,
         };
 
-        return {
+        const upd: SupplierPurchaseInvoice = {
           ...inv,
           paidAmount: newPaid,
           remainingAmount: newRemaining,
           payments: [...existingPayments, pmtRecord],
           paymentStatus: newStatus,
         };
+        syncPurchaseInvoiceToFirestore(upd).catch(() => {});
+        return upd;
       })
     );
   };
@@ -488,7 +589,7 @@ export default function App() {
         onNewOrder={handleOpenNewOrder}
         onNewPurchaseInvoice={handleOpenNewPurchaseInvoice}
         settings={settings}
-        onSaveSettings={setSettings}
+        onSaveSettings={handleSaveSettings}
         orders={orders}
         purchaseInvoices={purchaseInvoices}
         expenses={expenses}
@@ -655,7 +756,7 @@ export default function App() {
               initialTab="overview"
               onAddExpense={handleAddExpense}
               onDeleteExpense={handleDeleteExpense}
-              onSaveSettings={(newSettings) => setSettings(newSettings)}
+              onSaveSettings={handleSaveSettings}
             />
           </div>
         )}
@@ -672,7 +773,7 @@ export default function App() {
               initialTab="dual_currency"
               onAddExpense={handleAddExpense}
               onDeleteExpense={handleDeleteExpense}
-              onSaveSettings={(newSettings) => setSettings(newSettings)}
+              onSaveSettings={handleSaveSettings}
             />
           </div>
         )}
@@ -715,7 +816,7 @@ export default function App() {
           settings={settings}
           currency={settings.currency}
           onUpdateOrder={handleUpdateOrderDirect}
-          onSaveSettings={(newSettings) => setSettings(newSettings)}
+          onSaveSettings={handleSaveSettings}
           onClose={() => setViewingInvoiceOrder(null)}
         />
       )}

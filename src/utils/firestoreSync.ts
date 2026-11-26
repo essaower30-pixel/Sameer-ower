@@ -4,6 +4,7 @@ import {
   getDocs,
   setDoc,
   deleteDoc,
+  onSnapshot,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { CustomerOrder, SupplierPurchaseInvoice, WorkshopExpense, WorkshopSettings } from '../types';
@@ -23,6 +24,22 @@ export async function syncSettingsToFirestore(settings: WorkshopSettings): Promi
     handleFirestoreError(err, OperationType.WRITE, path);
     throw err;
   }
+}
+
+// Subscribe to real-time Settings changes
+export function subscribeToSettings(onUpdate: (settings: WorkshopSettings) => void): () => void {
+  const docRef = doc(db, 'workshop_settings', 'main_profile');
+  return onSnapshot(
+    docRef,
+    (snap) => {
+      if (snap.exists()) {
+        onUpdate(snap.data() as WorkshopSettings);
+      }
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.GET, 'workshop_settings/main_profile');
+    }
+  );
 }
 
 // 2. Sync Orders to Firestore
@@ -45,6 +62,26 @@ export async function deleteOrderFromFirestore(orderId: string): Promise<void> {
   }
 }
 
+// Subscribe to real-time Orders changes across devices
+export function subscribeToOrders(onUpdate: (orders: CustomerOrder[]) => void): () => void {
+  const colRef = collection(db, 'customer_orders');
+  return onSnapshot(
+    colRef,
+    (snap) => {
+      const list: CustomerOrder[] = [];
+      snap.forEach((d) => {
+        list.push(d.data() as CustomerOrder);
+      });
+      // Sort descending by creation date
+      list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      onUpdate(list);
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.LIST, 'customer_orders');
+    }
+  );
+}
+
 // 3. Sync Supplier Invoices to Firestore
 export async function syncPurchaseInvoiceToFirestore(invoice: SupplierPurchaseInvoice): Promise<void> {
   const path = `supplier_invoices/${invoice.id}`;
@@ -65,6 +102,25 @@ export async function deletePurchaseInvoiceFromFirestore(invoiceId: string): Pro
   }
 }
 
+// Subscribe to real-time Supplier Invoices changes
+export function subscribeToPurchaseInvoices(onUpdate: (invoices: SupplierPurchaseInvoice[]) => void): () => void {
+  const colRef = collection(db, 'supplier_invoices');
+  return onSnapshot(
+    colRef,
+    (snap) => {
+      const list: SupplierPurchaseInvoice[] = [];
+      snap.forEach((d) => {
+        list.push(d.data() as SupplierPurchaseInvoice);
+      });
+      list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      onUpdate(list);
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.LIST, 'supplier_invoices');
+    }
+  );
+}
+
 // 4. Sync Expenses to Firestore
 export async function syncExpenseToFirestore(expense: WorkshopExpense): Promise<void> {
   const path = `workshop_expenses/${expense.id}`;
@@ -83,6 +139,25 @@ export async function deleteExpenseFromFirestore(expenseId: string): Promise<voi
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
+}
+
+// Subscribe to real-time Workshop Expenses changes
+export function subscribeToExpenses(onUpdate: (expenses: WorkshopExpense[]) => void): () => void {
+  const colRef = collection(db, 'workshop_expenses');
+  return onSnapshot(
+    colRef,
+    (snap) => {
+      const list: WorkshopExpense[] = [];
+      snap.forEach((d) => {
+        list.push(d.data() as WorkshopExpense);
+      });
+      list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      onUpdate(list);
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.LIST, 'workshop_expenses');
+    }
+  );
 }
 
 // 5. Full Backup / Restore with Firestore
@@ -135,7 +210,7 @@ export async function loadAllFromFirestore(): Promise<{
 
     return { settings, orders, purchases, expenses };
   } catch (err) {
-    handleFirestoreError(err, OperationType.GET, 'all_collections');
+    handleFirestoreError(err, OperationType.GET, 'customer_orders');
     return null;
   }
 }

@@ -1,6 +1,6 @@
 {
-  "version": "v17-20261011-direct-whatsapp-fix",
-  "timestamp": 1760185900000,
-  "updatedAt": "2026-10-11T12:35:00Z",
-  "releaseNotes": "تحديث فوري: نقل مباشر إلى محادثة واتساب وواتساب للأعمال بدون قائمة بحث أو تنزيل ملفات"
+  "version": "v18-20261126-pwa-build-fix",
+  "timestamp": 1795689120000,
+  "updatedAt": "2026-11-26T10:32:00Z",
+  "releaseNotes": "إصلاح فشل بناء التطبيق (PWA/Workbox) وتوحيد التوجيه عند تحديث الصفحة لمنع خطأ Page not found"
 }

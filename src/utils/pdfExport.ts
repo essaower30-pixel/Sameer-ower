@@ -167,10 +167,10 @@ export async function exportElementToPdf(
     let canvasHeight = 1160;
 
     try {
-      // High-res JPEG for crisp, compact A4 PDF (~250 KB instead of 7.5 MB!)
+      // High-res JPEG for crisp, compact A4 PDF
       imgData = await htmlToImageJpeg(a4Element, {
-        quality: 0.92,
-        pixelRatio: 2.0,
+        quality: 0.95,
+        pixelRatio: 3.0,
         backgroundColor: '#ffffff',
       });
 
@@ -264,15 +264,17 @@ export async function exportElementToImage(
     let blob: Blob | null = null;
 
     try {
-      // Export as crisp PNG blob at 2.0 pixelRatio (1640px width - Retina clarity)
+      // Export as Ultra HD PNG blob at pixelRatio 3.5 (~2870px width)
+      // This ensures text remains razor-sharp even when deeply zoomed on high-DPI smartphone screens
       blob = await htmlToImageBlob(a4Element, {
-        pixelRatio: 2.0,
+        pixelRatio: 3.5,
         backgroundColor: '#ffffff',
+        cacheBust: true,
       });
     } catch (primaryErr) {
       console.warn('html-to-image failed, trying html2canvas-pro fallback:', primaryErr);
       const canvas = await html2canvas(a4Element, {
-        scale: 2.0,
+        scale: 3.5,
         useCORS: true,
         allowTaint: false,
         logging: false,
@@ -282,7 +284,7 @@ export async function exportElementToImage(
       });
 
       blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob((b) => resolve(b), 'image/png', 0.98)
+        canvas.toBlob((b) => resolve(b), 'image/png', 1.0)
       );
     }
 
@@ -327,11 +329,14 @@ export async function shareFileDirectly(
 ): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
-      await navigator.share({
-        title,
-        text: text || `فاتورة ${title}`,
+      const shareData: ShareData = {
         files: [file],
-      });
+        title,
+      };
+      if (text) {
+        shareData.text = text;
+      }
+      await navigator.share(shareData);
       return true;
     } catch (e: any) {
       if (e?.name !== 'AbortError') {

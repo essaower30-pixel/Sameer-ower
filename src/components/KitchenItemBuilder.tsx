@@ -339,16 +339,24 @@ export const KitchenItemBuilder: React.FC<Props> = ({
               </span>
             </h4>
             <p className="text-[11px] text-slate-500">
-              المقاس بمتر الجر × سعر المتر، يتبعه إضافات الرخام والمفصلات والمسكات الاختيارية
+              {components.length === 0
+                ? 'حساب متر الجر الأساسي الصافي للمطبخ (دون أي إضافات)'
+                : `المضاف فعلياً: ${components.map((c) => c.name).join(' + ')}`}
             </p>
           </div>
         </div>
 
         {/* Components count badge */}
         <div className="flex items-center gap-2">
-          <span className="font-bold text-orange-900 bg-orange-100/90 border border-orange-300 px-2.5 py-1 rounded-lg text-xs font-mono">
-            {components.length} إضافات مسجلة
-          </span>
+          {components.length === 0 ? (
+            <span className="font-bold text-emerald-800 bg-emerald-100 border border-emerald-300 px-2.5 py-1 rounded-lg text-xs">
+              سعر وتكلفة المطبخ الأساسي (بدون أي إضافات) 📐
+            </span>
+          ) : (
+            <span className="font-bold text-orange-900 bg-orange-100/90 border border-orange-300 px-2.5 py-1 rounded-lg text-xs font-mono">
+              {components.length} إضافات اختيارية مسجلة (+{formatCurrency(totalComponentsPrice, currency)})
+            </span>
+          )}
         </div>
       </div>
 
@@ -418,14 +426,15 @@ export const KitchenItemBuilder: React.FC<Props> = ({
           {/* نوع الرخام والكاونتر */}
           <div>
             <label className="block text-[11px] font-bold text-orange-950 mb-1">
-              نوع الرخام / الكاونتر:
+              نوع الرخام / الكاونتر (اختياري):
             </label>
             <select
-              value={options.kitchenCountertop || KITCHEN_COUNTERTOPS[0]}
-              onChange={(e) => handleOptionsChange({ kitchenCountertop: e.target.value })}
+              value={options.kitchenCountertop || ''}
+              onChange={(e) => handleOptionsChange({ kitchenCountertop: e.target.value || undefined })}
               className="w-full px-2.5 py-1.5 border border-orange-300 rounded-lg bg-white font-medium text-slate-800 focus:ring-1 focus:ring-orange-500"
             >
-              {KITCHEN_COUNTERTOPS.map((top) => (
+              <option value="">بدون رخام (غير مشمول في الفاتورة)</option>
+              {KITCHEN_COUNTERTOPS.filter((top) => !top.startsWith('بدون')).map((top) => (
                 <option key={top} value={top}>
                   {top}
                 </option>

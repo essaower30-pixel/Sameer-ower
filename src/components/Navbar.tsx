@@ -47,6 +47,10 @@ interface Props {
 }
 
 export const forceUpdateApp = async () => {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    window.location.href = window.location.origin + '/';
+    return;
+  }
   try {
     if ('caches' in window) {
       const keys = await caches.keys();
@@ -62,8 +66,8 @@ export const forceUpdateApp = async () => {
   } catch (e) {
     console.debug('Cache wipe note:', e);
   }
-  // Hard reload with cache buster query parameter to force Android WebAPK / Chrome to fetch fresh bundle
-  window.location.href = window.location.origin + window.location.pathname + '?v=' + Date.now();
+  // Always navigate to root '/' with cache buster so non-root subpaths never trigger server 404
+  window.location.href = window.location.origin + '/?v=' + Date.now();
 };
 
 export const Navbar: React.FC<Props> = ({
@@ -259,6 +263,15 @@ export const Navbar: React.FC<Props> = ({
               </button>
             </div>
 
+            {/* Real-time Cloud Sync Badge */}
+            <div
+              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold"
+              title="مزامنة لحظية مباشرة عبر جميع أجهزة الورشة"
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span>متزامن لحظياً</span>
+            </div>
+
             {/* Quick Update Button on desktop */}
             <button
               type="button"
@@ -286,6 +299,14 @@ export const Navbar: React.FC<Props> = ({
 
         {/* Action Buttons for Mobile */}
         <div className="flex items-center gap-1.5 shrink-0">
+          <div
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded text-[10px] font-bold"
+            title="مزامنة لحظية مباشرة عبر الأجهزة"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span>متزامن</span>
+          </div>
+
           <button
             type="button"
             onClick={forceUpdateApp}
